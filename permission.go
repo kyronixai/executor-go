@@ -77,7 +77,7 @@ func (pm *permissionManager) SubmitDecision(requestID string, decision Permissio
 }
 
 func (pm *permissionManager) CheckCommandPermission(ctx context.Context, tool string, args map[string]string) error {
-	if tool != "terminal" {
+	if tool != "terminal" && tool != "delete_file" {
 		return nil
 	}
 
@@ -95,12 +95,18 @@ func (pm *permissionManager) CheckCommandPermission(ctx context.Context, tool st
 
 	reqID := randomPermID()
 	cmdText := args["command"]
+	question := "Allow running command: " + cmdText + "?"
+	if tool == "delete_file" {
+		cmdText = args["path"]
+		question = "Allow deleting: " + cmdText + "?"
+	}
+
 	req := PermissionRequest{
 		RequestID: reqID,
 		Tool:      tool,
 		Command:   cmdText,
 		Args:      args,
-		Question:  "Allow running command: " + cmdText + "?",
+		Question:  question,
 		Options: []PermissionOption{
 			{Value: PermissionAllowOnce, Label: "Allow this time"},
 			{Value: PermissionAllowSession, Label: "Allow for this session"},
