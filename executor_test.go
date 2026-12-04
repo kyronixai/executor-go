@@ -35,6 +35,15 @@ func TestParseKML(t *testing.T) {
 	if calls[1].Tool != "terminal" || calls[1].Args["command"] != "echo \"test command\"" {
 		t.Errorf("unexpected call 1: %+v", calls[1])
 	}
+
+	kmlWithAmp := `<tool name="terminal"><command>npx create-vite@latest todolist -- --template react && cd todolist && npm install &amp; echo done</command></tool>`
+	ampCalls, err := ParseKML(kmlWithAmp)
+	if err != nil {
+		t.Fatalf("ParseKML with unescaped && failed: %v", err)
+	}
+	if len(ampCalls) != 1 || ampCalls[0].Args["command"] != "npx create-vite@latest todolist -- --template react && cd todolist && npm install & echo done" {
+		t.Fatalf("unexpected ampCalls: %+v", ampCalls)
+	}
 }
 
 func TestFilesystemTools(t *testing.T) {

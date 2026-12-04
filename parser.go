@@ -5,8 +5,28 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 )
+
+var validXMLEntityRe = regexp.MustCompile(`^&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);`)
+
+func sanitizeKML(kmlText string) string {
+	var b strings.Builder
+	b.Grow(len(kmlText))
+	for i := 0; i < len(kmlText); i++ {
+		if kmlText[i] == '&' {
+			if validXMLEntityRe.MatchString(kmlText[i:]) {
+				b.WriteByte('&')
+			} else {
+				b.WriteString("&amp;")
+			}
+		} else {
+			b.WriteByte(kmlText[i])
+		}
+	}
+	return b.String()
+}
 
 type KMLToolCall struct {
 	Tool string            `json:"tool"`
@@ -20,7 +40,7 @@ func ParseKML(kmlText string) ([]KMLToolCall, error) {
 	}
 
 	// Wrap in a synthetic root element so fragments with multiple sibling tags are well-formed XML
-	wrapped := fmt.Sprintf("<kml_root>%s</kml_root>", trimmed)
+	wrapped := fmt.Sprintf("<kml_root>%s</kml_root>", sanitizeKML(trimmed))
 	decoder := xml.NewDecoder(bytes.NewReader([]byte(wrapped)))
 
 	var toolCalls []KMLToolCall

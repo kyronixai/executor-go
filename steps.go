@@ -28,7 +28,7 @@ func GetSteps(kmlText string) ([]KMLStep, error) {
 		return nil, nil
 	}
 
-	wrapped := fmt.Sprintf("<kml_root>%s</kml_root>", trimmed)
+	wrapped := fmt.Sprintf("<kml_root>%s</kml_root>", sanitizeKML(trimmed))
 	decoder := xml.NewDecoder(bytes.NewReader([]byte(wrapped)))
 
 	var planSteps []KMLStep
