@@ -14,12 +14,15 @@ type ExecutionResult struct {
 	Error   string            `json:"error,omitempty"`
 }
 
+type CommandOutputHandler func(command, chunk string, done bool)
+
 type KyronixExecuter struct {
 	mu             sync.RWMutex
 	registry       *ToolRegistry
 	closeListeners []func(sessionID string)
 	basePath       string
 	perm           *permissionManager
+	cmdOutputFn    CommandOutputHandler
 }
 
 // KyronixExecutor is an alias for KyronixExecuter for standard English spelling.
@@ -83,6 +86,12 @@ func (e *KyronixExecuter) OnClose(callback func(sessionID string)) {
 
 func (e *KyronixExecuter) OnPermissionRequest(fn PermissionHandler) {
 	e.perm.SetHandler(fn)
+}
+
+func (e *KyronixExecuter) OnCommandOutput(fn CommandOutputHandler) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.cmdOutputFn = fn
 }
 
 func (e *KyronixExecuter) SubmitPermissionDecision(requestID string, decision PermissionDecision) bool {
@@ -155,7 +164,12 @@ func (e *KyronixExecuter) Execute(ctx context.Context, kml string, basePathOverr
 			continue
 		}
 
-		out, hErr := handler(ctx, call.Args)
+		e.mu.RLock()
+		cmdOutFn := e.cmdOutputFn
+		e.mu.RUnlock()
+		execCtx := withCommandOutputHandler(ctx, cmdOutFn)
+
+		out, hErr := handler(execCtx, call.Args)
 		if hErr != nil {
 			results = append(results, ExecutionResult{
 				Tool:    call.Tool,

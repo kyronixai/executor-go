@@ -4,11 +4,38 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
+
+type cmdOutputCtxKey struct{}
+
+func withCommandOutputHandler(ctx context.Context, fn CommandOutputHandler) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, cmdOutputCtxKey{}, fn)
+}
+
+type streamWriter struct {
+	mu  *sync.Mutex
+	buf *bytes.Buffer
+	fn  func(chunk string)
+}
+
+func (w *streamWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	n, err := w.buf.Write(p)
+	w.mu.Unlock()
+	if n > 0 && w.fn != nil {
+		w.fn(string(p[:n]))
+	}
+	return n, err
+}
 
 func handleTerminal(basePath string) ToolHandler {
 	return func(ctx context.Context, args map[string]string) (string, error) {
@@ -39,10 +66,24 @@ func handleTerminal(basePath string) ToolHandler {
 		}
 
 		var stdout, stderr bytes.Buffer
-		cmd.Stdout = &stdout
-		cmd.Stderr = &stderr
+		onOutput, _ := ctx.Value(cmdOutputCtxKey{}).(CommandOutputHandler)
+		if onOutput != nil {
+			onOutput(cmdStr, "", false)
+			var mu sync.Mutex
+			emit := func(chunk string) {
+				onOutput(cmdStr, chunk, false)
+			}
+			cmd.Stdout = io.MultiWriter(&streamWriter{mu: &mu, buf: &stdout, fn: emit})
+			cmd.Stderr = io.MultiWriter(&streamWriter{mu: &mu, buf: &stderr, fn: emit})
+		} else {
+			cmd.Stdout = &stdout
+			cmd.Stderr = &stderr
+		}
 
 		err := cmd.Run()
+		if onOutput != nil {
+			onOutput(cmdStr, "", true)
+		}
 		output := strings.TrimSpace(stdout.String())
 		errOutput := strings.TrimSpace(stderr.String())
 

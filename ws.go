@@ -20,15 +20,24 @@ type Options struct {
 	OnKMLResults        func(results []ExecutionResult, filesEdited []FileEditStat)
 	OnWSError           func(err error)
 	OnPermissionRequest PermissionHandler
+	OnCommandOutput     CommandOutputHandler
+}
+
+type DiffLine struct {
+	Type    string `json:"type"`
+	OldLine int    `json:"oldLine,omitempty"`
+	NewLine int    `json:"newLine,omitempty"`
+	Text    string `json:"text"`
 }
 
 type FileEditStat struct {
-	FileName string `json:"fileName"`
-	DirPath  string `json:"dirPath"`
-	FullPath string `json:"fullPath"`
-	Ext      string `json:"ext"`
-	Added    int    `json:"added"`
-	Removed  int    `json:"removed"`
+	FileName string     `json:"fileName"`
+	DirPath  string     `json:"dirPath"`
+	FullPath string     `json:"fullPath"`
+	Ext      string     `json:"ext"`
+	Added    int        `json:"added"`
+	Removed  int        `json:"removed"`
+	Diff     []DiffLine `json:"diff,omitempty"`
 }
 
 // NewKyronixExecutorWithOptions creates an executor and, if WSURL is set,
@@ -37,6 +46,9 @@ func NewKyronixExecutorWithOptions(ctx context.Context, opts Options) (*KyronixE
 	exec := NewKyronixExecuter(opts.BasePath)
 	if opts.OnPermissionRequest != nil {
 		exec.OnPermissionRequest(opts.OnPermissionRequest)
+	}
+	if opts.OnCommandOutput != nil {
+		exec.OnCommandOutput(opts.OnCommandOutput)
 	}
 	if opts.WSURL != "" {
 		if err := exec.ConnectWebSocket(ctx, opts.WSURL, opts.Headers, opts.OnKMLResults, opts.OnWSError); err != nil {
@@ -178,7 +190,7 @@ func buildFileEditStats(basePath string, results []ExecutionResult, before map[s
 			newLines = splitLinesNoTrail(string(data))
 		}
 
-		added, removed := diffLinesCount(oldLines, newLines)
+		added, removed, diff := ComputeLineDiff(oldLines, newLines)
 		ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(abs)), ".")
 		if ext == "" {
 			ext = "file"
@@ -190,6 +202,7 @@ func buildFileEditStats(basePath string, results []ExecutionResult, before map[s
 			Ext:      ext,
 			Added:    added,
 			Removed:  removed,
+			Diff:     diff,
 		})
 	}
 	return stats
@@ -207,23 +220,81 @@ func splitLinesNoTrail(content string) []string {
 	return lines
 }
 
-func diffLinesCount(oldLines, newLines []string) (added, removed int) {
-	if len(oldLines) == 0 {
-		return len(newLines), 0
+func ComputeLineDiff(oldLines, newLines []string) (added, removed int, diff []DiffLine) {
+	n := len(oldLines)
+	m := len(newLines)
+	if n == 0 && m == 0 {
+		return 0, 0, nil
 	}
-	if len(newLines) == 0 {
-		return 0, len(oldLines)
+	if n == 0 {
+		diff = make([]DiffLine, m)
+		for j, line := range newLines {
+			diff[j] = DiffLine{Type: "add", NewLine: j + 1, Text: line}
+		}
+		return m, 0, diff
 	}
-	oldCounts := make(map[string]int, len(oldLines))
-	for _, l := range oldLines {
-		oldCounts[l]++
+	if m == 0 {
+		diff = make([]DiffLine, n)
+		for i, line := range oldLines {
+			diff[i] = DiffLine{Type: "del", OldLine: i + 1, Text: line}
+		}
+		return 0, n, diff
 	}
-	matched := 0
-	for _, l := range newLines {
-		if oldCounts[l] > 0 {
-			oldCounts[l]--
-			matched++
+
+	// Guard against huge DP tables
+	if n*m > 200000 {
+		diff = make([]DiffLine, 0, n+m)
+		for i, line := range oldLines {
+			diff = append(diff, DiffLine{Type: "del", OldLine: i + 1, Text: line})
+		}
+		for j, line := range newLines {
+			diff = append(diff, DiffLine{Type: "add", NewLine: j + 1, Text: line})
+		}
+		return m, n, diff
+	}
+
+	dp := make([][]int, n+1)
+	for i := range dp {
+		dp[i] = make([]int, m+1)
+	}
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			if oldLines[i] == newLines[j] {
+				dp[i][j] = dp[i+1][j+1] + 1
+			} else if dp[i+1][j] >= dp[i][j+1] {
+				dp[i][j] = dp[i+1][j]
+			} else {
+				dp[i][j] = dp[i][j+1]
+			}
 		}
 	}
-	return len(newLines) - matched, len(oldLines) - matched
+
+	var raw []DiffLine
+	i, j := 0, 0
+	for i < n && j < m {
+		if oldLines[i] == newLines[j] {
+			raw = append(raw, DiffLine{Type: "context", OldLine: i + 1, NewLine: j + 1, Text: oldLines[i]})
+			i++
+			j++
+		} else if dp[i+1][j] >= dp[i][j+1] {
+			raw = append(raw, DiffLine{Type: "del", OldLine: i + 1, Text: oldLines[i]})
+			removed++
+			i++
+		} else {
+			raw = append(raw, DiffLine{Type: "add", NewLine: j + 1, Text: newLines[j]})
+			added++
+			j++
+		}
+	}
+	for i < n {
+		raw = append(raw, DiffLine{Type: "del", OldLine: i + 1, Text: oldLines[i]})
+		removed++
+		i++
+	}
+	for j < m {
+		raw = append(raw, DiffLine{Type: "add", NewLine: j + 1, Text: newLines[j]})
+		added++
+		j++
+	}
+	return added, removed, raw
 }
