@@ -208,30 +208,39 @@ func (e *KyronixExecuter) ExecuteWithSteps(
 		}
 
 		var res ExecutionResult
-		handler, hErr := e.registry.Get(st.Tool)
-		if hErr != nil {
+		if pErr := e.perm.CheckCommandPermission(ctx, st.Tool, argsCopy); pErr != nil {
 			res = ExecutionResult{
 				Tool:    st.Tool,
 				Args:    argsCopy,
 				Success: false,
-				Error:   hErr.Error(),
+				Error:   pErr.Error(),
 			}
 		} else {
-			out, execErr := handler(ctx, argsCopy)
-			if execErr != nil {
+			handler, hErr := e.registry.Get(st.Tool)
+			if hErr != nil {
 				res = ExecutionResult{
 					Tool:    st.Tool,
 					Args:    argsCopy,
-					Output:  out,
 					Success: false,
-					Error:   execErr.Error(),
+					Error:   hErr.Error(),
 				}
 			} else {
-				res = ExecutionResult{
-					Tool:    st.Tool,
-					Args:    argsCopy,
-					Output:  out,
-					Success: true,
+				out, execErr := handler(ctx, argsCopy)
+				if execErr != nil {
+					res = ExecutionResult{
+						Tool:    st.Tool,
+						Args:    argsCopy,
+						Output:  out,
+						Success: false,
+						Error:   execErr.Error(),
+					}
+				} else {
+					res = ExecutionResult{
+						Tool:    st.Tool,
+						Args:    argsCopy,
+						Output:  out,
+						Success: true,
+					}
 				}
 			}
 		}

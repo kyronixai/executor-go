@@ -157,6 +157,9 @@ Line 3</content>
 
 func TestTerminalAndCloseHook(t *testing.T) {
 	exec := NewKyronixExecuter()
+	exec.OnPermissionRequest(func(ctx context.Context, req PermissionRequest) (PermissionDecision, error) {
+		return PermissionAllowOnce, nil
+	})
 	ctx := context.Background()
 
 	// Test echo terminal

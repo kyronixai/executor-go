@@ -19,6 +19,7 @@ type KyronixExecuter struct {
 	registry       *ToolRegistry
 	closeListeners []func(sessionID string)
 	basePath       string
+	perm           *permissionManager
 }
 
 // KyronixExecutor is an alias for KyronixExecuter for standard English spelling.
@@ -37,6 +38,7 @@ func NewKyronixExecuter(basePath ...string) *KyronixExecuter {
 	exec := &KyronixExecuter{
 		registry: NewToolRegistry(),
 		basePath: bp,
+		perm:     newPermissionManager(),
 	}
 
 	exec.registerDefaultTools(bp)
@@ -79,7 +81,20 @@ func (e *KyronixExecuter) OnClose(callback func(sessionID string)) {
 	e.closeListeners = append(e.closeListeners, callback)
 }
 
+func (e *KyronixExecuter) OnPermissionRequest(fn PermissionHandler) {
+	e.perm.SetHandler(fn)
+}
+
+func (e *KyronixExecuter) SubmitPermissionDecision(requestID string, decision PermissionDecision) bool {
+	return e.perm.SubmitDecision(requestID, decision)
+}
+
+func (e *KyronixExecuter) ResetSessionPermissions() {
+	e.perm.ResetSession()
+}
+
 func (e *KyronixExecuter) Close(sessionID ...string) {
+	e.perm.ResetSession()
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 
@@ -128,6 +143,16 @@ func (e *KyronixExecuter) Execute(ctx context.Context, kml string, basePathOverr
 					call.Args[k] = resolvePath(bp, v)
 				}
 			}
+		}
+
+		if pErr := e.perm.CheckCommandPermission(ctx, call.Tool, call.Args); pErr != nil {
+			results = append(results, ExecutionResult{
+				Tool:    call.Tool,
+				Args:    call.Args,
+				Success: false,
+				Error:   pErr.Error(),
+			})
+			continue
 		}
 
 		out, hErr := handler(ctx, call.Args)

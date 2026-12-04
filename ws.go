@@ -14,11 +14,12 @@ import (
 )
 
 type Options struct {
-	BasePath     string
-	WSURL        string
-	Headers      http.Header
-	OnKMLResults func(results []ExecutionResult, filesEdited []FileEditStat)
-	OnWSError    func(err error)
+	BasePath            string
+	WSURL               string
+	Headers             http.Header
+	OnKMLResults        func(results []ExecutionResult, filesEdited []FileEditStat)
+	OnWSError           func(err error)
+	OnPermissionRequest PermissionHandler
 }
 
 type FileEditStat struct {
@@ -34,6 +35,9 @@ type FileEditStat struct {
 // automatically connects to the Kyronix WebSocket relay/server to listen for kml_request frames.
 func NewKyronixExecutorWithOptions(ctx context.Context, opts Options) (*KyronixExecutor, error) {
 	exec := NewKyronixExecuter(opts.BasePath)
+	if opts.OnPermissionRequest != nil {
+		exec.OnPermissionRequest(opts.OnPermissionRequest)
+	}
 	if opts.WSURL != "" {
 		if err := exec.ConnectWebSocket(ctx, opts.WSURL, opts.Headers, opts.OnKMLResults, opts.OnWSError); err != nil {
 			return nil, err
