@@ -45,6 +45,9 @@ func TestFilesystemTools(t *testing.T) {
 	defer os.RemoveAll(tmpDir)
 
 	exec := NewKyronixExecuter(tmpDir)
+	exec.OnPermissionRequest(func(ctx context.Context, req PermissionRequest) (PermissionDecision, error) {
+		return PermissionAllowOnce, nil
+	})
 	ctx := context.Background()
 
 	// 1. write_file
