@@ -196,3 +196,34 @@ func TestTerminalAndCloseHook(t *testing.T) {
 		t.Errorf("expected closedSession to be 'sess_test_close', got '%s'", closedSession)
 	}
 }
+
+func TestOpenBrowserTool(t *testing.T) {
+	orig := openURLFunc
+	defer func() { openURLFunc = orig }()
+
+	var opened []string
+	openURLFunc = func(rawURL string) error {
+		opened = append(opened, rawURL)
+		return nil
+	}
+
+	exec := NewKyronixExecuter(t.TempDir())
+	ctx := context.Background()
+
+	res, err := exec.Execute(ctx, `<tool name="open_browser"><url>https://example.com/docs</url></tool>`)
+	if err != nil || len(res) != 1 || !res[0].Success {
+		t.Fatalf("open_browser failed: err=%v res=%+v", err, res)
+	}
+	res2, err := exec.Execute(ctx, `<tool name="navigate"><url>http://localhost:3000</url></tool>`)
+	if err != nil || len(res2) != 1 || !res2[0].Success {
+		t.Fatalf("navigate failed: err=%v res=%+v", err, res2)
+	}
+	if len(opened) != 2 || opened[0] != "https://example.com/docs" || opened[1] != "http://localhost:3000" {
+		t.Fatalf("unexpected opened URLs: %+v", opened)
+	}
+
+	badRes, err := exec.Execute(ctx, `<tool name="open_browser"><url>javascript:alert(1)</url></tool>`)
+	if err != nil || len(badRes) != 1 || badRes[0].Success {
+		t.Fatalf("expected invalid scheme to fail, got: %+v", badRes)
+	}
+}

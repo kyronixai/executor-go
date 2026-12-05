@@ -72,6 +72,10 @@ func (e *KyronixExecuter) registerDefaultTools(basePath string) {
 
 	// HTTP tool
 	e.registry.Register("http_request", handleHTTPRequest())
+
+	// Browser tools
+	e.registry.Register("open_browser", handleOpenBrowser())
+	e.registry.Register("navigate", handleOpenBrowser())
 }
 
 func (e *KyronixExecuter) Register(name string, handler ToolHandler) {
