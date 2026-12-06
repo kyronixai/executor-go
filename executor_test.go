@@ -226,4 +226,14 @@ func TestOpenBrowserTool(t *testing.T) {
 	if err != nil || len(badRes) != 1 || badRes[0].Success {
 		t.Fatalf("expected invalid scheme to fail, got: %+v", badRes)
 	}
+
+	if got := resolveBrowserSelector("@e1"); got != `[data-kyronix-ref="e1"]` {
+		t.Fatalf("expected @e1 ref selector, got %q", got)
+	}
+	if got := resolveBrowserSelector("e12"); got != `[data-kyronix-ref="e12"]` {
+		t.Fatalf("expected e12 ref selector, got %q", got)
+	}
+	if got := resolveBrowserSelector("#submit-btn"); got != "#submit-btn" {
+		t.Fatalf("expected CSS selector unchanged, got %q", got)
+	}
 }
