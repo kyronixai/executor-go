@@ -210,11 +210,11 @@ func TestOpenBrowserTool(t *testing.T) {
 	exec := NewKyronixExecuter(t.TempDir())
 	ctx := context.Background()
 
-	res, err := exec.Execute(ctx, `<tool name="open_browser"><url>https://example.com/docs</url></tool>`)
+	res, err := exec.Execute(ctx, `<tool name="open_browser"><url>https://example.com/docs</url><mode>system</mode></tool>`)
 	if err != nil || len(res) != 1 || !res[0].Success {
 		t.Fatalf("open_browser failed: err=%v res=%+v", err, res)
 	}
-	res2, err := exec.Execute(ctx, `<tool name="navigate"><url>http://localhost:3000</url></tool>`)
+	res2, err := exec.Execute(ctx, `<tool name="navigate"><url>http://localhost:3000</url><mode>system</mode></tool>`)
 	if err != nil || len(res2) != 1 || !res2[0].Success {
 		t.Fatalf("navigate failed: err=%v res=%+v", err, res2)
 	}

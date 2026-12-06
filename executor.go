@@ -23,6 +23,7 @@ type KyronixExecuter struct {
 	basePath       string
 	perm           *permissionManager
 	cmdOutputFn    CommandOutputHandler
+	browser        *browserSession
 }
 
 // KyronixExecutor is an alias for KyronixExecuter for standard English spelling.
@@ -42,6 +43,7 @@ func NewKyronixExecuter(basePath ...string) *KyronixExecuter {
 		registry: NewToolRegistry(),
 		basePath: bp,
 		perm:     newPermissionManager(),
+		browser:  &browserSession{},
 	}
 
 	exec.registerDefaultTools(bp)
@@ -74,8 +76,16 @@ func (e *KyronixExecuter) registerDefaultTools(basePath string) {
 	e.registry.Register("http_request", handleHTTPRequest())
 
 	// Browser tools
-	e.registry.Register("open_browser", handleOpenBrowser())
-	e.registry.Register("navigate", handleOpenBrowser())
+	e.registry.Register("open_browser", handleOpenBrowser(e.browser))
+	e.registry.Register("navigate", handleOpenBrowser(e.browser))
+	e.registry.Register("browser_click", handleBrowserClick(e.browser))
+	e.registry.Register("click", handleBrowserClick(e.browser))
+	e.registry.Register("browser_type", handleBrowserType(e.browser))
+	e.registry.Register("type", handleBrowserType(e.browser))
+	e.registry.Register("browser_screenshot", handleBrowserScreenshot(basePath, e.browser))
+	e.registry.Register("screenshot", handleBrowserScreenshot(basePath, e.browser))
+	e.registry.Register("browser_read", handleBrowserRead(e.browser))
+	e.registry.Register("read_page", handleBrowserRead(e.browser))
 }
 
 func (e *KyronixExecuter) Register(name string, handler ToolHandler) {
@@ -116,6 +126,9 @@ func (e *KyronixExecuter) ImportAlwaysAllowRules(rules []string) {
 
 func (e *KyronixExecuter) Close(sessionID ...string) {
 	e.perm.ResetSession()
+	if e.browser != nil {
+		e.browser.Close()
+	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 
