@@ -75,4 +75,25 @@ func TestTerminalPermissionGate(t *testing.T) {
 	if !res[0].Success {
 		t.Fatalf("async SubmitPermissionDecision failed: %+v", res)
 	}
+
+	// 6. Scoped allow_always: approving "echo" does not auto-approve "ls"
+	execScoped := NewKyronixExecuter()
+	var prompted []string
+	execScoped.OnPermissionRequest(func(ctx context.Context, req PermissionRequest) (PermissionDecision, error) {
+		prompted = append(prompted, req.Command)
+		if req.Command == `echo "a"` {
+			return PermissionAllowAlways, nil
+		}
+		return PermissionDeny, nil
+	})
+	_, _ = execScoped.Execute(ctx, `<tool name="terminal"><command>echo "a"</command></tool>`)
+	_, _ = execScoped.Execute(ctx, `<tool name="terminal"><command>echo "b"</command></tool>`)
+	resLS, _ := execScoped.Execute(ctx, `<tool name="terminal"><command>ls</command></tool>`)
+	if len(prompted) != 2 || resLS[0].Success {
+		t.Fatalf("expected scoped allow_always for echo only, prompted=%v resLS=%+v", prompted, resLS)
+	}
+	rules := execScoped.ExportAlwaysAllowRules()
+	if len(rules) != 1 || rules[0] != "terminal:echo" {
+		t.Fatalf("unexpected exported rules: %v", rules)
+	}
 }

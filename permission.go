@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"sort"
+	"strings"
 	"sync"
 )
 
@@ -38,15 +40,28 @@ type PermissionHandler func(ctx context.Context, req PermissionRequest) (Permiss
 type permissionManager struct {
 	mu           sync.RWMutex
 	handler      PermissionHandler
-	allowSession bool
-	allowAlways  bool
+	allowSession map[string]bool
+	allowAlways  map[string]bool
 	pending      map[string]chan PermissionDecision
 }
 
 func newPermissionManager() *permissionManager {
 	return &permissionManager{
-		pending: make(map[string]chan PermissionDecision),
+		allowSession: make(map[string]bool),
+		allowAlways:  make(map[string]bool),
+		pending:      make(map[string]chan PermissionDecision),
 	}
+}
+
+func permissionScopeKey(tool string, args map[string]string) string {
+	if tool == "terminal" {
+		fields := strings.Fields(strings.TrimSpace(args["command"]))
+		if len(fields) > 0 {
+			return "terminal:" + strings.ToLower(fields[0])
+		}
+		return "terminal"
+	}
+	return tool
 }
 
 func (pm *permissionManager) SetHandler(fn PermissionHandler) {
@@ -58,7 +73,30 @@ func (pm *permissionManager) SetHandler(fn PermissionHandler) {
 func (pm *permissionManager) ResetSession() {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-	pm.allowSession = false
+	pm.allowSession = make(map[string]bool)
+}
+
+func (pm *permissionManager) ExportAlwaysAllowRules() []string {
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+	rules := make([]string, 0, len(pm.allowAlways))
+	for k, ok := range pm.allowAlways {
+		if ok {
+			rules = append(rules, k)
+		}
+	}
+	sort.Strings(rules)
+	return rules
+}
+
+func (pm *permissionManager) ImportAlwaysAllowRules(rules []string) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	for _, r := range rules {
+		if r != "" {
+			pm.allowAlways[r] = true
+		}
+	}
 }
 
 func (pm *permissionManager) SubmitDecision(requestID string, decision PermissionDecision) bool {
@@ -81,8 +119,10 @@ func (pm *permissionManager) CheckCommandPermission(ctx context.Context, tool st
 		return nil
 	}
 
+	scopeKey := permissionScopeKey(tool, args)
+
 	pm.mu.RLock()
-	if pm.allowAlways || pm.allowSession {
+	if pm.allowAlways[scopeKey] || pm.allowSession[scopeKey] {
 		pm.mu.RUnlock()
 		return nil
 	}
@@ -145,12 +185,12 @@ func (pm *permissionManager) CheckCommandPermission(ctx context.Context, tool st
 		return nil
 	case PermissionAllowSession:
 		pm.mu.Lock()
-		pm.allowSession = true
+		pm.allowSession[scopeKey] = true
 		pm.mu.Unlock()
 		return nil
 	case PermissionAllowAlways:
 		pm.mu.Lock()
-		pm.allowAlways = true
+		pm.allowAlways[scopeKey] = true
 		pm.mu.Unlock()
 		return nil
 	default:

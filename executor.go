@@ -106,6 +106,14 @@ func (e *KyronixExecuter) ResetSessionPermissions() {
 	e.perm.ResetSession()
 }
 
+func (e *KyronixExecuter) ExportAlwaysAllowRules() []string {
+	return e.perm.ExportAlwaysAllowRules()
+}
+
+func (e *KyronixExecuter) ImportAlwaysAllowRules(rules []string) {
+	e.perm.ImportAlwaysAllowRules(rules)
+}
+
 func (e *KyronixExecuter) Close(sessionID ...string) {
 	e.perm.ResetSession()
 	e.mu.RLock()
